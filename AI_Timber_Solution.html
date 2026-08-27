@@ -1,0 +1,893 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Timber Solution — 문헌 RAG 기반 물성 DB</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  color-scheme:light;
+  --bg:#f7f7f5; --surface:#fff; --ink:#111; --ink2:#4b4b48; --muted:#8a8a84;
+  --line:#e3e2dc; --accent:#2a78d6; --accent2:#eb6834; --accent3:#1baf7a;
+  --warn:#fab219; --ok:#0ca30c;
+  --sh:0 1px 2px rgba(17,17,17,.04), 0 2px 8px rgba(17,17,17,.05);
+  --sh-lift:0 2px 4px rgba(17,17,17,.06), 0 8px 24px rgba(17,17,17,.08);
+  --ring:color-mix(in srgb,var(--accent) 35%,transparent);
+  --r:12px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#0e0e0d; --surface:#1a1a19; --ink:#fff; --ink2:#c3c2b7; --muted:#8a8a84;
+  --line:#2c2c2a; --accent:#3987e5; --accent2:#d95926; --accent3:#199e70;
+  --sh:0 1px 2px rgba(0,0,0,.3), 0 2px 8px rgba(0,0,0,.24);
+  --sh-lift:0 2px 4px rgba(0,0,0,.36), 0 8px 24px rgba(0,0,0,.34);
+}}
+body{margin:0;padding:28px 18px 72px;background:var(--bg);color:var(--ink);
+  font:15px/1.65 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
+.wrap{max-width:1080px;margin:0 auto}
+h1{font-size:1.62rem;margin:0 0 6px;letter-spacing:-.02em;font-weight:700}
+.h1sub{font-weight:500;font-size:1.02rem;color:var(--ink2);letter-spacing:0}
+h2{font-size:1.05rem;margin:38px 0 12px;letter-spacing:-.01em}
+h3{font-size:.92rem;margin:20px 0 8px;color:var(--ink2)}
+.sub{color:var(--ink2);margin:0 0 4px;font-size:.9rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:20px 22px;box-shadow:var(--sh)}
+.grid{display:grid;gap:14px}
+.in3{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+label{display:block;font-size:.8rem;color:var(--ink2);margin-bottom:5px;font-weight:600;
+  letter-spacing:.01em}
+input,select{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:9px;
+  background:var(--bg);color:var(--ink);font:inherit;font-size:.95rem;
+  font-variant-numeric:tabular-nums;transition:border-color .15s,box-shadow .15s}
+input:hover,select:hover{border-color:var(--muted)}
+input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ring)}
+button{margin-top:16px;padding:11px 24px;border:0;border-radius:9px;background:var(--accent);
+  color:#fff;font:inherit;font-weight:600;cursor:pointer;
+  transition:transform .12s,box-shadow .15s,filter .15s}
+button:hover{filter:brightness(1.06);box-shadow:0 4px 14px var(--ring)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
+/* 입력값이 바뀌면 결과가 스스로 갱신되므로, 버튼은 보조 수단임을 알린다 */
+.hintline{font-size:.78rem;color:var(--muted);margin:10px 0 0}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:11px;margin-top:8px}
+.val{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+  transition:border-color .15s,transform .12s}
+.val:hover{border-color:var(--muted);transform:translateY(-1px)}
+.val .k{font-size:.76rem;color:var(--ink2);font-weight:600}
+.val .v{font-size:1.38rem;font-weight:680;font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;line-height:1.25}
+.val.mean{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface))}
+.val.mean .k{color:var(--accent)}
+.val.mean .v{font-size:1.58rem;color:var(--accent)}
+.formula{font-family:ui-monospace,Consolas,monospace;font-size:.78rem;color:var(--muted);
+  margin-top:3px;word-break:break-all}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:.75rem;color:var(--ink2);font-weight:700;letter-spacing:.02em;
+  position:sticky;top:0;background:var(--surface);z-index:1}
+tbody tr{transition:background .12s}
+tbody tr:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+tbody tr:last-child td{border-bottom:0}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.bar-row{display:grid;grid-template-columns:minmax(88px,auto) 1fr minmax(56px,auto);
+  gap:8px 11px;align-items:center;margin:5px 0}
+.track{position:relative;height:20px}
+.bar{position:absolute;left:0;top:3px;height:14px;border-radius:0 4px 4px 0}
+.rng{position:absolute;top:9px;height:2px;background:var(--ink2);opacity:.55}
+.rng::before,.rng::after{content:"";position:absolute;top:-4px;width:2px;height:10px;background:var(--ink2)}
+.rng::before{left:0}.rng::after{right:0}
+.axis{border-top:1px solid var(--line);height:26px;position:relative;margin-top:2px}
+.tick{position:absolute;top:3px;font-size:.72rem;color:var(--muted);transform:translateX(-50%);
+  font-variant-numeric:tabular-nums}
+.lbl{font-size:.82rem;color:var(--ink2);text-align:right}
+.v-end{font-size:.82rem;font-weight:600;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.82rem;color:var(--ink2);margin-bottom:10px}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block;margin-right:5px}
+/* 직경-강도 그래프 */
+.xychart{margin:20px 0 8px}
+.chart-title{text-align:center;font-weight:700;font-size:.95rem;color:var(--accent);margin:0 0 10px}
+.legend2{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;
+  font-size:.8rem;color:var(--ink2);margin-bottom:4px}
+.legend2 span{display:inline-flex;align-items:center;gap:5px}
+.legend2 svg{overflow:visible}
+.xychart>svg{width:100%;height:auto;display:block}
+/* 유사도 배지 */
+.sim{display:inline-block;padding:2px 9px;border-radius:999px;font-weight:600;
+  font-size:.78rem;color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 15%,transparent)}
+/* 유사밀도 표시 — 그래프의 채운 원/빈 원과 짝이 맞는다 */
+.near{display:inline-block;padding:2px 9px;border-radius:999px;font-weight:600;
+  font-size:.78rem;color:var(--surface);background:var(--ink)}
+.far{display:inline-block;padding:2px 9px;border-radius:999px;
+  font-size:.78rem;color:var(--muted);border:1px solid var(--line)}
+/* 2단 배치 — 서버 화면과 같게. 계산하면서 바로 물어볼 수 있어야 한다.
+   좁은 화면에서는 한 줄로 접히고, 인쇄할 때도 한 줄로 편다. */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;align-items:start}
+@media (max-width:1080px){.split{grid-template-columns:minmax(0,1fr)}}
+@media print{.split{grid-template-columns:minmax(0,1fr)}}
+#askside{position:sticky;top:56px}
+@media (max-width:1080px){#askside{position:static}}
+#askside h2{margin-top:0}
+#askside .card{padding:16px 18px}
+
+/* 바로가기 — 문서가 길어서 원하는 곳을 못 찾는다 */
+.toc{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:7px;
+  margin:14px -18px 0;padding:10px 18px;
+  background:color-mix(in srgb,var(--bg) 88%,transparent);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.toc a{padding:5px 12px;border:1px solid var(--line);border-radius:999px;
+  background:var(--surface);color:var(--ink2);font-size:.8rem;font-weight:600;
+  text-decoration:none;transition:border-color .15s,color .15s}
+.toc a:hover{border-color:var(--accent);color:var(--accent)}
+h2[id]{scroll-margin-top:56px}
+
+/* 배포본 챗 — 서버 화면(chat.html)과 같은 대화창.
+   #askside 안으로만 한정한다. 서버 화면에는 #askside 가 없어 서로 간섭하지 않는다. */
+#askside .panel{background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r);box-shadow:var(--sh);display:flex;flex-direction:column;
+  overflow:hidden}
+#askside .panelhead{margin:0;padding:11px 14px;border-bottom:1px solid var(--line);
+  font-size:.88rem;font-weight:700;color:var(--ink2);flex:none}
+#qinputrow{display:flex;gap:7px;padding:10px;border-bottom:1px solid var(--line);flex:none}
+#qinput{flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:8px;
+  background:var(--bg);color:var(--ink);font:inherit;font-size:.85rem;resize:none;height:48px}
+#qinput:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ring)}
+#askside button#qsend{margin:0;padding:0 16px;font-size:.85rem;border-radius:8px}
+#qchat{padding:12px;display:flex;flex-direction:column;gap:9px;
+  max-height:62vh;overflow-y:auto}
+#askside .msg{max-width:94%;padding:9px 12px;border-radius:11px;font-size:.85rem;
+  line-height:1.58;white-space:pre-wrap;word-break:break-word}
+#askside .msg.user{align-self:flex-end;
+  background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid var(--line)}
+#askside .msg.bot{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+#askside .msg .src{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line);
+  font-size:.72rem;color:var(--ink2);white-space:normal}
+.chip{display:inline-block;padding:0 7px;border-radius:999px;font-size:.68rem;
+  border:1px solid var(--line);color:var(--ink2);margin:1px 2px 1px 0}
+.chip.논문{border-color:var(--accent);color:var(--accent)}
+.chip.설계기준{border-color:var(--accent3);color:var(--accent3)}
+.chip.연구과제{border-color:var(--accent2);color:var(--accent2)}
+.cachetag{display:inline-block;margin-bottom:7px;padding:2px 9px;border-radius:999px;
+  font-size:.68rem;font-weight:600;color:var(--accent3);
+  background:color-mix(in srgb,var(--accent3) 14%,transparent)}
+.qchips{display:flex;flex-direction:column;gap:6px;margin-top:9px}
+.qchip{margin:0;padding:7px 11px;border:1px solid var(--line);border-radius:9px;
+  background:var(--surface);color:var(--ink2);font:inherit;font-size:.79rem;
+  text-align:left;line-height:1.45;cursor:pointer;box-shadow:none;
+  transition:border-color .15s,color .15s,background .15s}
+.qchip:hover{border-color:var(--accent);color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 6%,transparent);filter:none;box-shadow:none}
+.qchip:active{transform:none}
+
+/* 바로가기 — 문서가 길어서 원하는 곳을 못 찾는다 */
+.toc{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:7px;
+  margin:14px -18px 0;padding:10px 18px;
+  background:color-mix(in srgb,var(--bg) 88%,transparent);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.toc a{padding:5px 12px;border:1px solid var(--line);border-radius:999px;
+  background:var(--surface);color:var(--ink2);font-size:.8rem;font-weight:600;
+  text-decoration:none;transition:border-color .15s,color .15s}
+.toc a:hover{border-color:var(--accent);color:var(--accent)}
+h2[id]{scroll-margin-top:56px}
+
+/* 배포본 챗 — 미리 저장된 답변만 답한다 */
+.qchips{display:flex;flex-direction:column;gap:7px;margin:2px 0 14px}
+.qchip{margin:0;padding:9px 13px;border:1px solid var(--line);border-radius:10px;
+  background:var(--bg);color:var(--ink2);font:inherit;font-size:.82rem;
+  text-align:left;line-height:1.45;
+  cursor:pointer;box-shadow:none;transition:border-color .15s,color .15s,background .15s}
+.qchip:hover{border-color:var(--accent);color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 6%,transparent);filter:none;box-shadow:none}
+.qchip[aria-pressed=true]{border-color:var(--accent);color:#fff;background:var(--accent)}
+.qchip:active{transform:none}
+.answer{background:var(--bg);border:1px solid var(--line);border-radius:10px;
+  padding:16px 18px;font-size:.88rem;line-height:1.68;white-space:pre-wrap;
+  word-break:break-word}
+.answer .srcs{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);
+  font-size:.76rem;color:var(--ink2);white-space:normal}
+.cachetag{display:inline-block;margin-bottom:9px;padding:2px 10px;border-radius:999px;
+  font-size:.7rem;font-weight:600;color:var(--accent3);
+  background:color-mix(in srgb,var(--accent3) 14%,transparent)}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.7rem;
+  border:1px solid var(--line);color:var(--ink2);margin:2px 3px 2px 0}
+.chip.논문{border-color:var(--accent);color:var(--accent)}
+.chip.설계기준{border-color:var(--accent3);color:var(--accent3)}
+.chip.연구과제{border-color:var(--accent2);color:var(--accent2)}
+/* 결과 안의 내용 구분 — 번호 배지 + 구분선으로 어디서 어디까지인지 보이게 */
+.sec{margin:28px 0 0;padding-top:24px;border-top:1px solid var(--line)}
+.sec:first-of-type{margin-top:16px;padding-top:0;border-top:0}
+.sec>h3{display:flex;align-items:center;gap:10px;margin:0 0 13px;
+  font-size:.95rem;font-weight:700;color:var(--ink);letter-spacing:-.01em}
+.sec>h3 .no{display:inline-flex;align-items:center;justify-content:center;
+  width:23px;height:23px;border-radius:7px;font-size:.76rem;font-weight:700;flex:none;
+  background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.sec>h3 .tagline{font-weight:500;font-size:.78rem;color:var(--muted);
+  margin-left:auto;white-space:nowrap}
+@media (max-width:640px){.sec>h3 .tagline{display:none}}
+/* 4번 안의 (a)/(b) 두 묶음 */
+.subsec{margin-top:18px;padding:16px 18px;background:var(--bg);
+  border:1px solid var(--line);border-radius:10px}
+.subsec:first-of-type{margin-top:4px}
+.note{color:var(--ink2);font-size:.84rem;margin:10px 0 0}
+/* 시스템 흐름도 — 접을 수 있다. 도구를 쓰러 온 사람이 매번 지나치지 않도록. */
+.flowfold{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:var(--sh);overflow:hidden}
+.flowfold>summary{cursor:pointer;list-style:none;padding:14px 20px;font-size:.9rem;
+  font-weight:600;color:var(--ink2);display:flex;align-items:center;gap:9px;
+  transition:background .15s}
+.flowfold>summary::-webkit-details-marker{display:none}
+.flowfold>summary::before{content:"";width:0;height:0;border:5px solid transparent;
+  border-left-color:var(--muted);transition:transform .2s;flex:none;margin-left:2px}
+.flowfold[open]>summary::before{transform:rotate(90deg) translateX(-1px)}
+.flowfold>summary:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.flowfold[open]>summary{border-bottom:1px solid var(--line)}
+.flowfold .foldbody{padding:18px 20px 20px}
+.flow{margin:0}
+.flow svg{width:100%;height:auto;display:block;color:var(--ink)}
+.flow figcaption{margin-top:12px;line-height:1.6}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.73rem;
+  border:1px solid var(--line);color:var(--ink2)}
+.tag.ok{border-color:var(--ok);color:var(--ok)}
+.tag.warn{border-color:var(--warn);color:var(--warn)}
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}
+.step{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.step .n{font-size:.72rem;color:var(--muted)}
+.step .t{font-weight:600;font-size:.88rem;margin:2px 0}
+.step .d{font-size:.78rem;color:var(--ink2)}
+.quote{font-size:.8rem;color:var(--ink2);border-left:2px solid var(--line);
+  padding-left:9px;margin:5px 0 0}
+footer{color:var(--muted);font-size:.78rem;margin-top:44px;border-top:1px solid var(--line);padding-top:14px}
+.warnbox{background:color-mix(in srgb,var(--warn) 11%,transparent);
+  border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);
+  border-left:3px solid var(--warn);border-radius:10px;padding:13px 16px;
+  font-size:.85rem;margin-top:14px;line-height:1.6}
+</style></head><body><div class="wrap">
+
+<h1>AI Timber Solution <span class="h1sub">— 문헌 RAG 기반 물성 DB</span></h1>
+<p class="sub">Eurocode 5 · NDS 2018 · KDS 41 50 기준 예측 + 논문 실측 DB 대조</p>
+<p class="sub">AI MASTER 과정 프로젝트 · 임산공학과 방성준 — LangChain·LangGraph 기반 RAG(질의변환·HyDE·하이브리드·가드레일)</p>
+
+<nav class="toc" aria-label="바로가기">
+  <a href="#sys">시스템 구성</a>
+  <a href="#calc">계산</a>
+  <a href="#ask">궁금한 점 · 챗</a>
+  <a href="#formula">산출 공식</a>
+</nav>
+
+<h2 id="sys">시스템 구성 · 진행 흐름</h2>
+<details class="flowfold" open>
+<summary>세 경로가 한 화면에서 만납니다 — 계산 · 질문 · 실측 DB 구축</summary>
+<div class="foldbody">
+<figure class="flow">
+<svg viewBox="0 0 960 462" role="img"
+     aria-label="사용자가 쓰는 순서로 세 경로를 그렸다. 첫째 계산 경로는 밀도와 직경을 규격 공식에 넣어 예측값을 내고 그래프와 표로 보여준다. 둘째 질문 경로는 LangGraph 상태그래프다. supervisor 가 세 작업자 즉 search_agent, answer_agent, communicator 중 하나를 Task 로 지목하고, search_agent 와 answer_agent 는 일을 마치면 supervisor 에게 돌아오며, communicator 만 사용자에게 답을 낸다. 셋째 실측 DB 구축 경로는 논문 설계기준 연구과제 자료를 가드레일로 거른 뒤 인덱싱하고 검색해 LLM 이 값을 추출하며 인용을 원문과 대조해 실측 DB 에 넣는다. 실측 DB 는 첫째 경로의 그래프로, 인덱스는 둘째 경로의 검색으로 이어진다.">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse">
+      <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+    </marker>
+    <marker id="ahb" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse">
+      <polygon points="0,0 10,4 0,8" fill="var(--accent)"/>
+    </marker>
+    <marker id="aho" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse">
+      <polygon points="0,0 10,4 0,8" fill="var(--accent2)"/>
+    </marker>
+  </defs>
+
+  <text x="14" y="15" font-size="11.5" fill="var(--accent)">① 계산 — 밀도·직경을 넣으면 바로 나온다 (숫자는 코드가 계산, LLM 관여 없음)</text>
+
+  <g stroke="var(--accent)" fill="none">
+    <rect x="14"  y="28" width="112" height="46" rx="8"/>
+    <rect x="198" y="28" width="180" height="46" rx="8"/>
+    <rect x="780" y="28" width="112" height="46" rx="8"/>
+  </g>
+  <g font-size="12" text-anchor="middle" fill="currentColor">
+    <text x="70"  y="48">밀도 · 직경</text><text x="70" y="64" font-size="11" fill="var(--muted)">사용자 입력</text>
+    <text x="288" y="48">규격 공식</text><text x="288" y="64" font-size="11" fill="var(--muted)">EC5 · NDS · KDS</text>
+    <text x="836" y="48">그래프 + 표</text><text x="836" y="64" font-size="11" fill="var(--muted)">예측 vs 실측</text>
+  </g>
+  <g stroke="var(--accent)" stroke-width="1.4" marker-end="url(#ahb)">
+    <line x1="126" y1="51" x2="192" y2="51"/>
+    <line x1="378" y1="51" x2="774" y2="51"/>
+  </g>
+  <text x="576" y="44" font-size="10.5" text-anchor="middle" fill="var(--accent)">예측값</text>
+
+  <text x="14" y="104" font-size="11.5" fill="var(--accent2)">② 궁금한 점을 물어보세요 — LangGraph 상태그래프 · supervisor 가 작업자 3명 중 하나를 지목한다</text>
+
+  <g stroke="var(--accent2)" fill="none">
+    <rect x="14"  y="222" width="86"  height="46" rx="8"/>
+    <rect x="136" y="222" width="140" height="46" rx="8"/>
+    <rect x="340" y="160" width="180" height="48" rx="8"/>
+    <rect x="340" y="222" width="180" height="48" rx="8"/>
+    <rect x="340" y="284" width="180" height="48" rx="8"/>
+    <rect x="580" y="284" width="120" height="48" rx="8"/>
+  </g>
+  <g font-size="12" text-anchor="middle" fill="currentColor">
+    <text x="57"  y="242">질문</text><text x="57"  y="258" font-size="11" fill="var(--muted)">사용자</text>
+    <text x="206" y="242">supervisor</text><text x="206" y="258" font-size="11" fill="var(--muted)">조장 · 1회차만 LLM</text>
+    <text x="430" y="181">search_agent</text><text x="430" y="197" font-size="10.5" fill="var(--muted)">질의변환·HyDE → RRF 검색</text>
+    <text x="430" y="243">answer_agent</text><text x="430" y="259" font-size="10.5" fill="var(--muted)">L2 감싸기 · 근거로만 답변</text>
+    <text x="430" y="305">communicator</text><text x="430" y="321" font-size="10.5" fill="var(--muted)">사용자 응답 확정 · 종료</text>
+    <text x="640" y="305">답변</text><text x="640" y="321" font-size="11" fill="var(--muted)">근거 · 출처</text>
+  </g>
+
+  <line x1="100" y1="245" x2="130" y2="245" stroke="var(--accent2)" stroke-width="1.4"
+        marker-end="url(#aho)"/>
+
+  <g stroke="var(--accent2)" stroke-width="1.4" fill="none">
+    <path d="M276 245 L306 245"/>
+    <path d="M306 184 L306 308"/>
+  </g>
+  <g stroke="var(--accent2)" stroke-width="1.4" marker-end="url(#aho)">
+    <line x1="306" y1="184" x2="336" y2="184"/>
+    <line x1="306" y1="245" x2="336" y2="245"/>
+    <line x1="306" y1="308" x2="336" y2="308"/>
+  </g>
+  <text x="306" y="150" font-size="10.5" text-anchor="middle" fill="var(--accent2)">Task 로 지목 — 셋 중 하나</text>
+
+  <line x1="520" y1="308" x2="574" y2="308" stroke="var(--accent2)" stroke-width="1.4"
+        marker-end="url(#aho)"/>
+
+  <g stroke="var(--accent2)" stroke-width="1.1" fill="none" marker-end="url(#aho)" opacity=".75">
+    <path d="M520 184 L546 184 L546 132 L192 132 L192 216"/>
+    <path d="M520 246 L534 246 L534 144 L220 144 L220 216"/>
+  </g>
+  <text x="560" y="140" font-size="10" fill="var(--muted)">일이 끝나면 조장에게 복귀 — 상태그래프의 순환</text>
+  <text x="560" y="200" font-size="10" fill="var(--muted)">communicator 만 사용자에게 답을 낸다</text>
+
+  <text x="14" y="362" font-size="11.5" fill="var(--muted)">③ 실측 DB 구축 — 미리 돌려 두는 배치 작업 (LLM 호출은 LangChain · ChatOpenAI → OpenRouter)</text>
+
+  <g stroke="currentColor" stroke-opacity=".38" fill="none">
+    <rect x="14"  y="385" width="176" height="46" rx="8"/>
+    <rect x="228" y="385" width="124" height="46" rx="8"/>
+    <rect x="412" y="385" width="116" height="46" rx="8"/>
+    <rect x="588" y="385" width="120" height="46" rx="8"/>
+    <rect x="780" y="385" width="112" height="46" rx="8"/>
+  </g>
+  <g font-size="12" text-anchor="middle" fill="currentColor">
+    <text x="102" y="405">자료 34편</text><text x="102" y="421" font-size="10" fill="var(--muted)">논문10 · 설계기준13 · 연구과제11</text>
+    <text x="290" y="405">인덱스</text><text x="290" y="421" font-size="11" fill="var(--muted)">벡터 + BM25</text>
+    <text x="470" y="405">RRF 검색</text><text x="470" y="421" font-size="11" fill="var(--muted)">하이브리드 융합</text>
+    <text x="648" y="405">L3 인용 대조</text><text x="648" y="421" font-size="11" fill="var(--muted)">원문 확인</text>
+    <text x="836" y="405">실측 DB</text><text x="836" y="421" font-size="11" fill="var(--muted)">5 수종</text>
+  </g>
+  <g stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)">
+    <line x1="190" y1="408" x2="222" y2="408"/>
+    <line x1="352" y1="408" x2="406" y2="408"/>
+    <line x1="528" y1="408" x2="582" y2="408"/>
+    <line x1="708" y1="408" x2="774" y2="408"/>
+  </g>
+  <g font-size="10.5" text-anchor="middle" fill="var(--muted)">
+    <text x="206" y="379">가드레일 L1</text>
+    <text x="379" y="379">질의변환 · HyDE</text>
+    <text x="555" y="379">LLM 추출</text>
+    <text x="741" y="379">통과</text>
+  </g>
+  <line x1="648" y1="431" x2="648" y2="446" stroke="currentColor" stroke-width="1.2"
+        stroke-dasharray="4 3" marker-end="url(#ah)" opacity=".6"/>
+  <text x="656" y="451" font-size="10.5" fill="var(--muted)">탈락 · 사유 기록</text>
+
+  <path d="M892 408 L932 408 L932 51 L898 51" fill="none"
+        stroke="currentColor" stroke-width="1.4"
+        marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <text x="924" y="226" font-size="10.5" text-anchor="end" fill="var(--muted)">수종 조회</text>
+  <text x="924" y="242" font-size="10.5" text-anchor="end" fill="var(--muted)">⇄ 실측값 회신</text>
+
+  <path d="M290 381 L318 300 L336 212" fill="none" stroke="currentColor" stroke-width="1.1"
+        stroke-dasharray="4 3" marker-start="url(#ah)" marker-end="url(#ah)" opacity=".6"/>
+  <text x="284" y="296" font-size="10" text-anchor="end" fill="var(--muted)">검색 요청</text>
+  <text x="284" y="312" font-size="10" text-anchor="end" fill="var(--muted)">⇄ 결과 회신 (같은 인덱스)</text>
+</svg>
+<figcaption class="note">
+  <b>세 가지를 한 화면에서 하실 수 있습니다.</b><br>
+  <b>① 계산</b> — 밀도와 직경만 넣으시면 EC5 · NDS · KDS 세 기준 값이 바로 나옵니다.
+  공식대로 계산하므로 몇 번을 눌러도 같은 값입니다.<br>
+  <b>② 질문</b> — 궁금한 점을 물어보시면 소장 자료 34편(논문 · 설계기준 · 연구과제)에서
+  찾아 <b>출처와 함께</b> 답해 드립니다. 자료에 없으면 없다고 알려 드립니다.<br>
+  <b>③ 실측 DB</b> — 그래프에 겹쳐 보이는 실측값은 논문 10편에서 뽑아
+  원문과 한 번 더 대조한 것만 담았습니다. 어느 논문의 몇 페이지인지 늘 확인하실 수 있습니다.
+</figcaption>
+</figure>
+</div>
+</details>
+
+
+
+<div class="split">
+<div id="calcmain">
+
+<h2 id="calc">계산</h2>
+<div class="card">
+  <div class="grid in3">
+    <div><label for="rho">목재 밀도 (kg/m³)</label><input id="rho" type="number" value="500" step="10"></div>
+    <div><label for="dia">파스너 직경 (mm)</label><input id="dia" type="number" value="8" step="0.5"></div>
+    <div><label for="cls">목재 종류</label>
+      <select id="cls">
+        <option value="softwood">침엽수 (Softwood)</option>
+        <option value="hardwood">활엽수 (Hardwood)</option>
+        <option value="lvl">단판적층재 (LVL)</option>
+      </select></div>
+  </div>
+  <button id="go">계산하기</button>
+</div>
+
+<h2 id="result">계산 결과</h2>
+<div class="card" id="out"></div>
+
+</div><!-- /calcmain -->
+
+<aside id="askside">
+<div class="panel">
+  <h3 class="panelhead" id="ask">💬 궁금한 점을 물어보세요</h3>
+  <div id="qinputrow">
+    <textarea id="qinput" placeholder="질문 입력 (Enter 전송)"></textarea>
+    <button id="qsend" type="button">전송</button>
+  </div>
+  <div id="qchat"></div>
+</div>
+</aside>
+</div><!-- /split -->
+
+<h2 id="formula">산출 공식</h2>
+<div class="card">
+  <h3>1. Eurocode 5 (EN 1995-1-1)</h3>
+  <p class="formula">f_h,0 = 0.082 x (1 - 0.01 x d) x ρ &nbsp;|&nbsp;
+     f_h,α = f_h,0 / (k90 sin²α + cos²α), &nbsp; k90 = 1.35 + 0.015 d (침엽수)</p>
+  <h3>2. NDS 2018 (미국)</h3>
+  <p class="formula">f_h,0 = 77.2 x G &nbsp;|&nbsp; f_h,90 = 212 x G^1.45 x d^-0.5</p>
+  <h3>3. KDS 41 50 (국내)</h3>
+  <p class="formula">f_h,0 = 68.3 x G &nbsp;|&nbsp; f_h,90 = 180 x G^1.45 x d^-0.5</p>
+  <p class="note">ρ: 밀도 [kg/m³], d: 파스너 직경 [mm], G: 전건비중 (= ρ / 1000)</p>
+</div>
+
+<h2>이 값은 어디서 왔는가 — RAG 파이프라인</h2>
+<div class="card">
+  <div class="pipe">
+    <div class="step"><div class="n">① 입력</div><div class="t">가드레일 L1</div>
+      <div class="d">숨김문자 제거 · 인젝션 스캔 · PII 마스킹. 오염 논문은 <b>논문 단위</b>로 차단</div></div>
+    <div class="step"><div class="n">② 질의</div><div class="t">질의 변환 + HyDE</div>
+      <div class="d">한국어 질문 → 영문 전문용어 3개 축. 가상 초록은 검색 좌표로만 쓰고 버림</div></div>
+    <div class="step"><div class="n">③ 검색</div><div class="t">하이브리드 + RRF</div>
+      <div class="d">벡터 + BM25(한글 2-gram)를 순위 기반으로 융합</div></div>
+    <div class="step"><div class="n">④ 추출</div><div class="t">LLM 구조화</div>
+      <div class="d">문서에서 수종·밀도·강도를 읽어냄. 숫자 생성은 금지</div></div>
+    <div class="step"><div class="n">⑤ 검증</div><div class="t">가드레일 L3</div>
+      <div class="d">인용문이 원문에 있는지 <b>문자열 대조</b>. 없으면 레코드 폐기</div></div>
+    <div class="step"><div class="n">⑥ 계산</div><div class="t">결정론적 코드</div>
+      <div class="d">규격 공식은 코드가 계산. LLM 은 숫자에 관여하지 않음</div></div>
+  </div>
+  <p class="note">DB 수종 <b>5</b>건 통과 · 인용 검증 <b>3</b>건 탈락 ·
+     논문 <b>34</b>편 중 차단 <b>0</b>편</p>
+</div>
+
+<h2>근거 문헌</h2>
+<div class="card">
+  <div class="scroll"><table>
+    <thead><tr><th>ID</th><th>파일</th><th>페이지</th><th>가드레일</th><th>PII 마스킹</th></tr></thead>
+    <tbody><tr><td>P01</td><td>1. Evaluation of Bearing Strength of Self-Tapping Screws according to </td><td class="num">11</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>P02</td><td>16 Dimensional Stability, Color Change, and Durability of Boron-MMA Tr</td><td class="num">11</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>P03</td><td>18 End Distance of Single-shear Screw Connection in Cross Laminated Ti</td><td class="num">7</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>P04</td><td>19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf</td><td class="num">4</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>P05</td><td>20 Perpendicular Dowel-bearing Strength Properties without Glue Line f</td><td class="num">12</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>P06</td><td>21 Embedment Strength of Low- and Medium-Density Hardwood Species from</td><td class="num">15</td><td><span class="tag ok">통과</span></td><td class="num">3</td></tr><tr><td>P07</td><td>23 .pdf</td><td class="num">7</td><td><span class="tag ok">통과</span></td><td class="num">3</td></tr><tr><td>P08</td><td>3. Effect of physical properties of softwoods on embedment strength pe</td><td class="num">14</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>P09</td><td>7 Embedment tests parallel-to-grain and ductility aspects using variou</td><td class="num">10</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>P10</td><td>8. Half hole and full hole dowel embedment Strength_Australian softwoo</td><td class="num">16</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>K01</td><td>2025-3_제재목.pdf</td><td class="num">18</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K02</td><td>KDS 41 40 10 건축물 강-콘크리트합성구조 설계기준.pdf</td><td class="num">28</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K03</td><td>KDS 41 40 20 합성목구조 설계기준.pdf</td><td class="num">3</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K04</td><td>KDS 41 50 15 목구조 설계요구사항.pdf</td><td class="num">9</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K05</td><td>KDS 41 50 20 목구조 부재설계.pdf</td><td class="num">38</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K06</td><td>KDS 41 50 30 목구조 접합부의 설계.pdf</td><td class="num">57</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K07</td><td>KDS 41 50 40 목구조 내구계획 및 공법.pdf</td><td class="num">3</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K08</td><td>KDS 41 50 50 목구조 방화설계.pdf</td><td class="num">6</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K09</td><td>KDS 41 50 60 목구조 전통목구조.pdf</td><td class="num">8</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K10</td><td>KDS 41 50 70 목구조 경골목구조.pdf</td><td class="num">6</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K11</td><td>KDS 41 50 80 목구조 중목구조.pdf</td><td class="num">4</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K12</td><td>KDS_41 50 05_목구조일반.pdf</td><td class="num">12</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>K13</td><td>KDS_41 50 10_목구조재료 및 허용응력.pdf</td><td class="num">29</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>R01</td><td>[연구자료 제1073호] 소나무림의 간벌에 따른 지하부 탄소저장량 동태 분석.pdf</td><td class="num">115</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>R02</td><td>[연구자료 제1183호] 목재가구 탄소발자국 산정을 위한 LCI DB 목록 현황 _최종_수정.pdf</td><td class="num">138</td><td><span class="tag ok">통과</span></td><td class="num">2</td></tr><tr><td>R03</td><td>산림정책이슈_158호_탄소중립과_목재이용_활성화를_위한_도시목조화.pdf</td><td class="num">26</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>R04</td><td>산림과학속보 23-12 목재의 탄소저장 능력을 보여주는 탄소나무.pdf</td><td class="num">5</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>R05</td><td>산림과학속보 25-13 목재제품의 탄소발자국 이해하기.pdf</td><td class="num">20</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>R06</td><td>산림과학속보 25-26_목재제품의 탄소발자국 이해하기2.pdf</td><td class="num">16</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>R07</td><td>산림과학속보 25-42_목재제품의 탄소발자국 이해하기3.pdf</td><td class="num">16</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>R08</td><td>160874.pdf</td><td class="num">271</td><td><span class="tag ok">통과</span></td><td class="num">4</td></tr><tr><td>R09</td><td>연구자료 1202호_ 전공정 탄소 산정 방법론 분석.pdf</td><td class="num">128</td><td><span class="tag ok">통과</span></td><td class="num">1</td></tr><tr><td>R10</td><td>169286.pdf</td><td class="num">2</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr><tr><td>R11</td><td>연구자료_제1026호_탄소중립_실현을_위한_목재산업_활성화_전략.pdf</td><td class="num">109</td><td><span class="tag ok">통과</span></td><td class="num">0</td></tr></tbody>
+  </table></div>
+  <h3>원문 대조를 통과한 인용</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>출처</th><th>수종</th><th>원문 인용 (L3 검증 통과)</th></tr></thead>
+    <tbody><tr><td>P10</td><td>Pinus radiata</td><td class="quote">A total of 224 full hole (FH) tension and half hole (HH) compression tests were conducted according to AS/NZS ISO 10984.2 on Australian sawn softwoods</td></tr><tr><td>P05</td><td>Heritiera spp.</td><td class="quote">The Fe was 16.24 N/mm2 and standard deviation was 0.80 and the coeffi cient of variance was 4.93%. For computation of moisture content and density, th</td></tr><tr><td>P08</td><td>Larix kaempferi</td><td class="quote">The embedment strength of the longitudinal section of Japanese larch was the highest at 26.3 MPa</td></tr><tr><td>P08</td><td>Cryptomeria japonica</td><td class="quote">The embedment strength of the radial section of cedar was the lowest at 9.2 MPa</td></tr><tr><td>P03</td><td>Larix kaempferi</td><td class="quote">The test resulted different bearing strength between parallel-to-grain and perpendicular-to-grain direction (Table 1). Parallel-to-grain bearing stren</td></tr></tbody>
+  </table></div>
+</div>
+
+<div class="warnbox">
+  <b>사용 주의</b> — 이 계산기의 값은 규격 공식에 따른 <b>예측값</b>이며 설계값이 아닙니다.
+  실제 설계에는 해당 규격 원문과 시험성적서를 확인하고, 책임구조기술자의 검토를 받으십시오.
+</div>
+
+<footer>build_report.py 자동 생성 · 계산은 코드(calc.py)가, 문헌 판단은 LLM 이 · AI MASTER 과정 프로젝트</footer>
+</div>
+<script>
+const DB = {"species": [{"species": "Pinus radiata", "common_name": "라디에타 소나무", "category": "침엽수", "density_range": [390.4, 431.0], "specific_gravity": null, "diameter_range": [12.7, 12.7], "strength_parallel": [30.74, 34.66], "strength_perpendicular": null, "fastener": "dowel-type fastener", "evidence_quote": "A total of 224 full hole (FH) tension and half hole (HH) compression tests were conducted according to AS/NZS ISO 10984.2 on Australian sawn softwoods (Radiata Pine and Southern Pine) to compare embedment strength resulting from FH specimens sized to EN 383 and HH specimens sized to ASTM D5764, respectively.", "doc_id": "P10", "source": "8. Half hole and full hole dowel embedment Strength_Australian softwoods.pdf"}, {"species": "Heritiera spp.", "common_name": "Mengkulang", "category": "집성재", "density_range": [650.06, 772.5], "specific_gravity": null, "diameter_range": [16, 20], "strength_parallel": [16.24, 19.21], "strength_perpendicular": [18.5, 22.69], "fastener": "bolt (dowel)", "evidence_quote": "The Fe was 16.24 N/mm2 and standard deviation was 0.80 and the coeffi cient of variance was 4.93%. For computation of moisture content and density, the mean estimation of moisture content and density for samples was 13.75% and 650.06 kg/m3, individually. For computation of moisture content and density, the mean estimation of moisture content and density for samples were 9.56% and 772.50 kg/m3, respectively. It is shown that 16 mm for Fe and Fh produced lower dowel-bearing strength value compared to 20 mm.", "doc_id": "P05", "source": "20 Perpendicular Dowel-bearing Strength Properties without Glue Line for Mengkulang Species.pdf"}, {"species": "Larix kaempferi", "common_name": "낙엽송", "category": "침엽수", "density_range": [510, 510], "specific_gravity": [0.51, 0.51], "diameter_range": [8, 12], "strength_parallel": [26.3, 26.3], "strength_perpendicular": null, "fastener": "Self-tapping screw (STS)", "evidence_quote": "The embedment strength of the longitudinal section of Japanese larch was the highest at 26.3 MPa", "density_note": "비중 0.51~0.51 x 1000 으로 환산(코드 계산)", "doc_id": "P08", "source": "3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf"}, {"species": "Cryptomeria japonica", "common_name": "삼나무", "category": "침엽수", "density_range": [360, 360], "specific_gravity": [0.36, 0.36], "diameter_range": [8, 12], "strength_parallel": null, "strength_perpendicular": [9.2, 9.2], "fastener": "Self-tapping screw (STS)", "evidence_quote": "The embedment strength of the radial section of cedar was the lowest at 9.2 MPa", "density_note": "비중 0.36~0.36 x 1000 으로 환산(코드 계산)", "doc_id": "P08", "source": "3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf"}, {"species": "Larix kaempferi", "common_name": "낙엽송", "category": "침엽수", "density_range": [500, 540], "specific_gravity": [0.5, 0.54], "diameter_range": [6.3, 6.3], "strength_parallel": [40.28, 55.55], "strength_perpendicular": [31.58, 44.83], "fastener": "6.3 mm diameter screw", "evidence_quote": "The test resulted different bearing strength between parallel-to-grain and perpendicular-to-grain direction (Table 1). Parallel-to-grain bearing strength was higher than perpendicular-to-grain direction, approximately 30%.", "density_note": "비중 0.5~0.54 x 1000 으로 환산(코드 계산)", "doc_id": "P03", "source": "18 End Distance of Single-shear Screw Connection in Cross Laminated Timber.pdf"}]};
+const DEMO = {"목재의 탄소저장 근거는?": {"answer": "소장 자료에 따르면 목재의 탄소저장 근거는 주로 **IPCC 국가 온실가스 인벤토리 지침**과 이를 기반으로 한 **목재제품(HWP) 탄소축적량 산정 방법론**에 있습니다.\n\n**주요 근거**\n\n1. **IPCC 지침(2006/2019 Refinement)**  \n   - 벌채 후 목재제품(HWP)이 제품 사용 기간 동안 탄소를 저장한다는 점을 인정하여, 국가 온실가스 인벤토리에 HWP의 탄소 배출·흡수를 일관되게 반영할 수 있는 지침을 제시함(R09, p.53).  \n   - 국가별 자료 구축 수준에 따라 Tier 1~3의 3단계 접근법을 제공하며, 제재목·목질판·종이판지 등 주요 품목의 활동자료(생산·수입·수출 실적)를 탄소 단위로 환산해 탄소 재고 및 변화량을 계산함(R09, p.53).\n\n2. **목재제품 탄소저장·흐름 모델**  \n   - IPCC 가이드라인에 따른 국가 인벤토리 보고·모니터링용 산림 성장 모델에 목재제품 모델을 연계해, 저장된 생체기원 탄소의 변화를 평가함(R09, p.60).  \n   - 일부 모델은 생애주기 전반의 화석연료 배출까지 추정해 대체효과까지 산정함(R09, p.60).\n\n3. **제품 수명(반감기) 및 폐기 처리 방식**  \n   - IPCC는 제재목 35년, 판재 25년, 종이 2년의 기본 반감기를 제시하나, 목조건축 LCA에서는 50~100년 수명을 가정하는 사례가 많음(R09, p.99).  \n   - 폐목재 재활용·소각·매립 비율, 대체계수, 탄소저장 효과 등이 환경적 이점을 보여주는 보완 요소로 활용됨(R09, p.99).\n\n**요약**  \n목재가 벌채 후에도 제품 형태로 탄소를 계속 저장한다는 과학적 사실은 IPCC 인벤토리 지침에 공식화되어 있으며, 이를 국가 단위·제품 단위에서 정량화하기 위한 방법론(Tier 체계, 탄소흐름 모델, 수명·폐기 시나리오)이 소장 자료에 정리되어 있습니다.\n\n출처:  \n[R09] 연구자료 1202호_ 전공정 탄소 산정 방법론 분석.pdf (p.53, p.60, p.99)", "sources": [{"doc_id": "R09", "source": "연구자료 1202호_ 전공정 탄소 산정 방법론 분석.pdf", "section": "p.53#1", "category": "연구과제", "score": 0.07837, "ranks": {"vector": 11, "bm25": 3, "hyde": 4}}, {"doc_id": "R09", "source": "연구자료 1202호_ 전공정 탄소 산정 방법론 분석.pdf", "section": "p.60#2", "category": "연구과제", "score": 0.07424, "ranks": {"vector": 13, "bm25": 2, "hyde": 2}}, {"doc_id": "R06", "source": "산림과학속보 25-26_목재제품의 탄소발자국 이해하기2.pdf", "section": "p.1#1", "category": "연구과제", "score": 0.07403, "ranks": {"vector": 1, "hyde": 12}}, {"doc_id": "R11", "source": "연구자료_제1026호_탄소중립_실현을_위한_목재산업_활성화_전략.pdf", "section": "p.2#1", "category": "연구과제", "score": 0.06324, "ranks": {"vector": 4}}, {"doc_id": "R11", "source": "연구자료_제1026호_탄소중립_실현을_위한_목재산업_활성화_전략.pdf", "section": "p.87#1", "category": "연구과제", "score": 0.05972, "ranks": {"vector": 7}}, {"doc_id": "R09", "source": "연구자료 1202호_ 전공정 탄소 산정 방법론 분석.pdf", "section": "p.99#1", "category": "연구과제", "score": 0.05933, "ranks": {"vector": 9, "bm25": 18, "hyde": 1}}], "tool_log": [{"time": "18:51:19", "name": "supervisor", "args": "1/4", "result": "검색 전 -> search_agent"}, {"time": "18:51:58", "name": "질의변환+HyDE", "args": "목재의 탄소저장 근거는?", "result": "모드=llm · 질의 4개 · HyDE ON"}, {"time": "18:51:58", "name": "하이브리드 검색(RRF)", "args": "k=6", "result": "6건 · 경로 bm25+hyde+vector"}, {"time": "18:51:58", "name": "supervisor", "args": "2/4", "result": "검색 완료, 6건 확보, 아직 답변 없음 -> answer_agent (규칙, LLM 미호출)"}, {"time": "18:52:15", "name": "답변 생성(LLM)", "args": "근거 6건", "result": "3307 tokens"}, {"time": "18:52:15", "name": "supervisor", "args": "3/4", "result": "답변 작성 완료 -> communicator (규칙, LLM 미호출)"}, {"time": "18:52:15", "name": "communicator", "args": "-", "result": "answer_agent 결과 전달"}], "tokens": {"input": 2139, "output": 1168, "total": 3307}, "seconds": 56.0}, "낙엽송의 지압강도는 얼마인가요?": {"answer": "소장 자료에서 **낙엽송(Japanese larch)의 절대적인 지압강도 값(N/mm² 또는 MPa)**은 확인되지 않습니다.\n\n다만, 문서 **P08**에서 낙엽송의 **지압강도 비(섬유 방향 평행/수직 비율)**가 타 수종 중 가장 높게 나타났으며, 그 범위는 **0.43~0.58**로 보고되어 있습니다(임베디먼트 강도 비율, self-tapping screw 기준). 구체적인 수치(수종·방향·직경·함수율 조건을 갖춘 지압강도)는 수록되지 않았습니다.\n\n출처: [P08] 3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf (p.10#1)", "sources": [{"doc_id": "P01", "source": "1. Evaluation of Bearing Strength of Self-Tapping Screws according to the Grain Direction of Domestic Pinus densiflora.pdf", "section": "p.8#1", "category": "논문", "score": 0.05678, "ranks": {"vector": 2, "bm25": 18, "hyde": 15}}, {"doc_id": "P01", "source": "1. Evaluation of Bearing Strength of Self-Tapping Screws according to the Grain Direction of Domestic Pinus densiflora.pdf", "section": "p.2#4", "category": "논문", "score": 0.04661, "ranks": {"vector": 11, "hyde": 1}}, {"doc_id": "P08", "source": "3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf", "section": "p.10#1", "category": "논문", "score": 0.0442, "ranks": {"bm25": 1, "hyde": 6}}, {"doc_id": "P01", "source": "1. Evaluation of Bearing Strength of Self-Tapping Screws according to the Grain Direction of Domestic Pinus densiflora.pdf", "section": "p.9#2", "category": "논문", "score": 0.04376, "ranks": {"vector": 1, "bm25": 8, "hyde": 19}}, {"doc_id": "P04", "source": "19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf", "section": "p.2#3", "category": "논문", "score": 0.04307, "ranks": {"vector": 11, "bm25": 9}}, {"doc_id": "P10", "source": "8. Half hole and full hole dowel embedment Strength_Australian softwoods.pdf", "section": "p.14#7", "category": "논문", "score": 0.04285, "ranks": {"vector": 12, "bm25": 15, "hyde": 4}}], "tool_log": [{"time": "18:52:15", "name": "supervisor", "args": "1/4", "result": "검색 전 -> search_agent"}, {"time": "18:52:23", "name": "질의변환+HyDE", "args": "낙엽송의 지압강도는 얼마인가요?", "result": "모드=llm · 질의 4개 · HyDE ON"}, {"time": "18:52:23", "name": "하이브리드 검색(RRF)", "args": "k=6", "result": "6건 · 경로 bm25+hyde+vector"}, {"time": "18:52:23", "name": "supervisor", "args": "2/4", "result": "검색 완료, 6건 확보, 아직 답변 없음 -> answer_agent (규칙, LLM 미호출)"}, {"time": "18:52:51", "name": "답변 생성(LLM)", "args": "근거 6건", "result": "2900 tokens"}, {"time": "18:52:51", "name": "supervisor", "args": "3/4", "result": "답변 작성 완료 -> communicator (규칙, LLM 미호출)"}, {"time": "18:52:51", "name": "communicator", "args": "-", "result": "answer_agent 결과 전달"}], "tokens": {"input": 2372, "output": 528, "total": 2900}, "seconds": 35.6}, "지압강도 실험, 어떻게 하는지 알려줄래?": {"answer": "**지압강도 실험 방법 (소장 자료 기준: KS F 2156 기반 STS-소나무 접합부)**  \n\n| 단계 | 내용 | 비고 |\n|------|------|------|\n| **1. 시험 표준** | **KS F 2156 (2022)** “목재의 파스너 지압강도 시험방법”을 기초로 수행 | [P04, p.2] [P08, p.5] |\n| **2. 시험편 제작** | • 수종: 국내산 소나무(적송) <br>• 치수: 파스너 지름(8, 10, 12 mm)에 맞춰 제작, 길이 40 mm <br>• 방향: 횡단면(섬유 평행), 방사단면, 접선단면(섬유 수직) <br>• 파스너 유형: **T-type**(나사산부만 접촉), **S-type**(생크+생크커터 포함) <br>• 조습: 항온항습실(상대습도 65 %)에서 항량 도달까지 조습 후 무게·평균연륜폭 측정 | [P04, p.2] [P04, p.3] |\n| **3. 시험 장비·조건** | • 만능재료시험기(Instron 5585), 30 t 로드셀 <br>• 압축 속도: **0.5 mm/min** <br>• 하중-변위 데이터 자동 기록 | [P04, p.2] |\n| **4. 항복하중(지압강도) 산출** | 1) 하중-변형 곡선에서 초기 직선부 구함 <br>2) 해당 직선을 **STS 나사산 지름의 5 %**만큼 평행 이동 (KS F 2156 2022 규정) <br>3) 이동한 직선과 곡선의 교점 하중을 **항복하중**으로 채택 <br>4) 지압강도 = 항복하중 / (파스너 지름 × 시편 두께) | [P08, p.5] |\n| **5. 주요 결과 경향 (참고)** | • 지름 클수록 항복하중 ↑, 지압강도(단위면적당) ↓ <br>• T-type(나사산부) > S-type(생크부) <br>• 방향별: 횡단면(평행) > 방사단면 > 접선단면 <br>• 섬유 평행 방향 평균 23.43 MPa, 수직 방향 평균 16.16 MPa (약 45 % 차이) | [P04, p.1] [P04, p.3] |\n\n---\n\n### ⚠️ 주의·한계 사항\n- 위 절차는 **소나무·STS(지름 8~12 mm)·KS F 2156(2022)** 조건에 한정된 예시입니다. 다른 수종·파스너·규격(NDS, Eurocode 5 등) 적용 시 별도 검토 필요.  \n- KDS/NDS/Eurocode 5의 **지압강도 예측식**은 문서에 인용돼 있으나, **개정 여부는 원문 확인 필요**합니다.  \n- 문서 내에 “시험편 길이가 40 mm로 짧아 tip 부위 제외” 등 특정 조건이 명시돼 있으므로, 일반화 시 주의하십시오.\n\n---\n\n**출처:**  \n[P04] 19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf (p.1, p.2, p.3)  \n[P08] 3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf (p.5)", "sources": [{"doc_id": "P04", "source": "19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf", "section": "p.4#1", "category": "논문", "score": 0.04572, "ranks": {"bm25": 4}}, {"doc_id": "P04", "source": "19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf", "section": "p.1#1", "category": "논문", "score": 0.04466, "ranks": {"bm25": 3}}, {"doc_id": "P08", "source": "3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf", "section": "p.5#2", "category": "논문", "score": 0.04352, "ranks": {"vector": 12, "bm25": 8, "hyde": 7}}, {"doc_id": "P04", "source": "19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf", "section": "p.3#3", "category": "논문", "score": 0.04281, "ranks": {"bm25": 5}}, {"doc_id": "K02", "source": "KDS 41 40 10 건축물 강-콘크리트합성구조 설계기준.pdf", "section": "p.26#1", "category": "설계기준", "score": 0.04022, "ranks": {"vector": 14, "bm25": 12}}, {"doc_id": "P04", "source": "19_국내산_소나무의_목리방향에_따른_Self-tapping_screw의_지압강도_평가.pdf", "section": "p.2#3", "category": "논문", "score": 0.04012, "ranks": {"vector": 15, "bm25": 10}}], "tool_log": [{"time": "18:52:51", "name": "supervisor", "args": "1/4", "result": "검색 전 -> search_agent"}, {"time": "18:53:43", "name": "질의변환+HyDE", "args": "지압강도 실험, 어떻게 하는지 알려줄래?", "result": "모드=llm · 질의 4개 · HyDE ON"}, {"time": "18:53:43", "name": "하이브리드 검색(RRF)", "args": "k=6", "result": "6건 · 경로 bm25+hyde+vector"}, {"time": "18:53:43", "name": "supervisor", "args": "2/4", "result": "검색 완료, 6건 확보, 아직 답변 없음 -> answer_agent (규칙, LLM 미호출)"}, {"time": "18:55:04", "name": "답변 생성(LLM)", "args": "근거 6건", "result": "4864 tokens"}, {"time": "18:55:04", "name": "supervisor", "args": "3/4", "result": "답변 작성 완료 -> communicator (규칙, LLM 미호출)"}, {"time": "18:55:04", "name": "communicator", "args": "-", "result": "answer_agent 결과 전달"}], "tokens": {"input": 3382, "output": 1482, "total": 4864}, "seconds": 133.5}, "낙엽송에 8mm 나사를 박으려 한다. 규격값을 그대로 써도 되나?": {"answer": "낙엽송(낙엽송류, 비중 **0.50**)에 **8 mm 나사(래그나사못 또는 셀프태핑나사)**를 사용할 때, KDS 41 50 30의 **규격값(기준허용전단내력·인발내력 등)을 그대로 쓰려면** 다음 조건을 모두 만족해야 합니다.\n\n1. **파스너 종류가 ‘래그나사못(래그스크루)’일 것**  \n   - KDS 41 50 30 §4.7.3은 **래그나사못**의 항복모드 식(4.7-2~4)과 표 4.7-4 값을 제시하며, 이때 주부재 비중 **ρ = 0.50(낙엽송류)**을 대입합니다【K06】.  \n   - 셀프태핑나사(STS)는 별도 평가 대상이며, 동일 직경이라도 나사산 형상·열처리 차이로 장부촉·인발 거동이 다를 수 있습니다【P08】.\n\n2. **설치·치수 요건 충족**  \n   - 주부재 측면에 **수직 설치**, 박힌 길이 ≥ 규정 최소치, **최소 연단거리·끝면거리·간격** 만족【K06】.  \n   - 끝면 나뭇결 방향 인발 시 **끝면나뭇결계수 0.75** 적용【K06】.\n\n3. **함수율·수축 조건**  \n   - “부재 표면끼리 밀착되고 함수율 계절 변이에 따른 수축이 허용되는 조건”에서만 표값 적용【K06】.\n\n4. **비중 외 물성 차이 고려**  \n   - 논문【P08】에 따르면 8 mm STS라도 **수종·방향(종/횡/접선)·나사산 유무**에 따라 장부촉강도·항복하중이 달라집니다. 낙엽송 비중 0.50은 KDS 평균값이므로, 실제 자재 비중·결함(옹이·할렬 등) 차이가 크면 **시험 또는 별도 검증**이 필요합니다.\n\n---\n\n### 결론\n- **래그나사못**이고 위 1~3번 요건을 모두 맞춘다면 **KDS 41 50 30 표·식 값을 그대로 사용 가능**(단, 비중 0.50 적용).  \n- **셀프태핑나사(STS)**거나 요건 미충족 시 **규격값 그대로 쓰면 안 됨** → 별도 내력 산정 또는 시험 필요.  \n- 개정 여부는 원문(KDS 41 50 30 최신판) 확인 필요.\n\n출처: [K06] KDS 41 50 30 목구조 접합부의 설계.pdf (p.44#1) ; [P08] 3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf (p.1#1) ; [K01] 2025-3_제재목.pdf (p.7#1)", "sources": [{"doc_id": "K06", "source": "KDS 41 50 30 목구조 접합부의 설계.pdf", "section": "p.44#1", "category": "설계기준", "score": 0.04763, "ranks": {"bm25": 2}}, {"doc_id": "K01", "source": "2025-3_제재목.pdf", "section": "p.7#1", "category": "설계기준", "score": 0.04087, "ranks": {"bm25": 3, "hyde": 20}}, {"doc_id": "K04", "source": "KDS 41 50 15 목구조 설계요구사항.pdf", "section": "p.8#2", "category": "설계기준", "score": 0.03154, "ranks": {"vector": 1}}, {"doc_id": "P08", "source": "3. Effect of physical properties of softwoods on embedment strength performance of self-tapping screws.pdf", "section": "p.1#1", "category": "논문", "score": 0.0315, "ranks": {"vector": 3, "bm25": 4}}, {"doc_id": "K06", "source": "KDS 41 50 30 목구조 접합부의 설계.pdf", "section": "p.1#1", "category": "설계기준", "score": 0.03128, "ranks": {"vector": 2, "bm25": 6}}, {"doc_id": "K04", "source": "KDS 41 50 15 목구조 설계요구사항.pdf", "section": "p.1#1", "category": "설계기준", "score": 0.03101, "ranks": {"vector": 5, "bm25": 4}}], "tool_log": [{"time": "18:55:04", "name": "supervisor", "args": "1/4", "result": "검색 전 -> search_agent"}, {"time": "18:55:23", "name": "질의변환+HyDE", "args": "낙엽송에 8mm 나사를 박으려 한다. 규격값을 그대로 써도 되나?", "result": "모드=llm · 질의 4개 · HyDE ON"}, {"time": "18:55:23", "name": "하이브리드 검색(RRF)", "args": "k=6", "result": "6건 · 경로 bm25+hyde+vector"}, {"time": "18:55:23", "name": "supervisor", "args": "2/4", "result": "검색 완료, 6건 확보, 아직 답변 없음 -> answer_agent (규칙, LLM 미호출)"}, {"time": "18:55:47", "name": "답변 생성(LLM)", "args": "근거 6건", "result": "4211 tokens"}, {"time": "18:55:47", "name": "supervisor", "args": "3/4", "result": "답변 작성 완료 -> communicator (규칙, LLM 미호출)"}, {"time": "18:55:47", "name": "communicator", "args": "-", "result": "answer_agent 결과 전달"}], "tokens": {"input": 2928, "output": 1283, "total": 4211}, "seconds": 42.5}};
+const K90 = {softwood:[1.35,0.015], hardwood:[0.90,0.015], lvl:[1.30,0.015]};
+const r2 = x => Math.round(x*100)/100;
+
+// calc.py 와 같은 식. 계산은 코드가 한다 — LLM 은 이 숫자에 관여하지 않는다.
+function compute(rho, d, cls){
+  const g = rho/1000;
+  const ec5_0 = 0.082*(1-0.01*d)*rho;
+  const [a,b] = K90[cls] || K90.softwood;
+  const k90 = a + b*d;
+  const nds_0 = 77.2*g, kds_0 = 68.3*g;
+  const nds_90 = 212*Math.pow(g,1.45)*Math.pow(d,-0.5);
+  const kds_90 = 180*Math.pow(g,1.45)*Math.pow(d,-0.5);
+  const S = [
+    {name:"Eurocode 5", f0:r2(ec5_0), f90:r2(ec5_0/k90),
+     fm0:`0.082 x (1 - 0.01 x ${d}) x ${rho}`, fm90:`f_h,0 / k90(${a} + ${b} x ${d} = ${k90.toFixed(3)})`},
+    {name:"NDS 2018", f0:r2(nds_0), f90:r2(nds_90),
+     fm0:`77.2 x G(${g.toFixed(3)})`, fm90:`212 x G^1.45 x d^-0.5`},
+    {name:"KDS 41 50", f0:r2(kds_0), f90:r2(kds_90),
+     fm0:`68.3 x G(${g.toFixed(3)})`, fm90:`180 x G^1.45 x d^-0.5`},
+  ];
+  return {S,
+    mean0:r2(S.reduce((s,x)=>s+x.f0,0)/3), mean90:r2(S.reduce((s,x)=>s+x.f90,0)/3),
+    fc0:r2(0.05*rho), fc90:r2(0.005*rho)};
+}
+
+function similarity(rho,d,sp){
+  const [lo,hi] = sp.density_range, c=(lo+hi)/2;
+  const rs = Math.max(0, 1-Math.abs(rho-c)/400);
+  const [dl,dh] = sp.diameter_range || [6,12];
+  const ds = (d>=dl&&d<=dh) ? 1 : Math.max(0, 1-(d<dl?dl-d:d-dh)/10);
+  return r2((rs*0.75+ds*0.25)*100);
+}
+
+function ticks(max){
+  const raw = max/4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1,2,2.5,5,10].map(m=>m*mag).find(v=>v>=raw);
+  const out=[]; for(let t=0;t<=max+step*0.001;t+=step) out.push(Math.round(t*1e6)/1e6);
+  return out;
+}
+
+// 파스너 직경(d)을 가로축에 놓고 기준별 예측 곡선과 실측점을 겹쳐 그린다.
+// 막대로 그리면 "EC5 는 d 에 따라 줄고 NDS·KDS 는 d 와 무관하다"는 사실이 보이지 않는다.
+// 그 차이가 이 그림의 핵심이므로 선으로 그린다.
+const PAD = {l:56, r:14, t:14, b:44};
+const CW = 720, CH = 340;                       // viewBox 기준. 실제 표시는 100% 로 늘어난다
+
+function xyChart(title, dMin, dMax, curves, points, current, yLabel){
+  const vals = [
+    ...curves.flatMap(c=>[c.fn(dMin), c.fn(dMax)]),
+    ...points.flatMap(p=>[p.hi, p.lo]),
+    current ? current.v : 0,
+  ].filter(v=>isFinite(v));
+  const tk = ticks(Math.max(...vals)*1.15), yMax = tk[tk.length-1];
+
+  const X = d => PAD.l + (d-dMin)/(dMax-dMin) * (CW-PAD.l-PAD.r);
+  const Y = v => CH-PAD.b - v/yMax * (CH-PAD.t-PAD.b);
+
+  // 가로축 눈금은 2mm 간격이 넘어가면 4mm 로 성기게 — 라벨이 겹치지 않게
+  const dStep = (dMax-dMin) > 20 ? 4 : 2;
+  const dTicks = [];
+  for(let t=Math.ceil(dMin/dStep)*dStep; t<=dMax; t+=dStep) dTicks.push(t);
+
+  const grid = [
+    ...tk.map(t=>`<line x1="${X(dMin)}" y1="${Y(t)}" x2="${X(dMax)}" y2="${Y(t)}"
+        stroke="var(--line)" stroke-width="1"/>`),
+    ...dTicks.map(t=>`<line x1="${X(t)}" y1="${PAD.t}" x2="${X(t)}" y2="${CH-PAD.b}"
+        stroke="var(--line)" stroke-width="1"/>`),
+  ].join("");
+
+  const yAxis = tk.map(t=>`<text x="${PAD.l-8}" y="${Y(t)+4}" text-anchor="end"
+      font-size="11" fill="var(--muted)">${t}</text>`).join("");
+  const xAxis = dTicks.map(t=>`<text x="${X(t)}" y="${CH-PAD.b+18}" text-anchor="middle"
+      font-size="11" fill="var(--muted)">${t}mm</text>`).join("");
+
+  // 규격 곡선. 섬유직각 식은 d^-0.5 라 직선이 아니므로 40점을 샘플링해 잇는다.
+  // (평행방향처럼 1차식인 경우에도 결과는 같으므로 한 방법으로 통일한다)
+  const lines = curves.map(c=>{
+    const seg = [];
+    for(let i=0;i<=40;i++){
+      const dd = dMin + (dMax-dMin)*i/40;
+      seg.push(`${X(dd).toFixed(1)},${Y(c.fn(dd)).toFixed(1)}`);
+    }
+    return `<polyline points="${seg.join(" ")}" fill="none"
+        stroke="${c.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"
+        ${c.dash?`stroke-dasharray="${c.dash}"`:""}/>`;
+  }).join("");
+
+  // 실측점: 빈 원 + 위아래 오차막대(Mean ± SD 범위)
+  // 점 옆에 출처(P08 등)를 적는다 - 아래 표와 대조하지 않아도 어느 논문인지 읽힌다.
+  const dots = points.map(p=>{
+    const px = X(p.dPlot ?? p.d);
+    const right = px < CW - PAD.r - 46;            // 오른쪽 끝에 붙으면 라벨을 왼쪽에
+    return `
+    <g>
+      <line x1="${px}" y1="${Y(p.lo)}" x2="${px}" y2="${Y(p.hi)}"
+            stroke="var(--ink)" stroke-width="1.5"/>
+      <line x1="${px-5}" y1="${Y(p.hi)}" x2="${px+5}" y2="${Y(p.hi)}"
+            stroke="var(--ink)" stroke-width="1.5"/>
+      <line x1="${px-5}" y1="${Y(p.lo)}" x2="${px+5}" y2="${Y(p.lo)}"
+            stroke="var(--ink)" stroke-width="1.5"/>
+      <circle cx="${px}" cy="${Y(p.mean)}" r="5.5"
+              fill="${p.near?"var(--ink)":"var(--surface)"}"
+              stroke="var(--ink)" stroke-width="1.8"/>
+      <text x="${right?px+9:px-9}" y="${Y(p.mean)+4}"
+            text-anchor="${right?"start":"end"}" font-size="10.5"
+            font-weight="700" fill="var(--ink)">${p.doc}</text>
+      <title>${p.doc} · ${p.label} · d=${p.d}mm · ${p.mean} MPa (${p.lo}~${p.hi})${
+            p.dens?` · 밀도 ${p.dens.join("-")} kg/m³`:""}${p.near?" · 유사밀도":""}</title>
+    </g>`; }).join("");
+
+  const cur = current ? `
+    <circle cx="${X(current.d)}" cy="${Y(current.v)}" r="7" fill="var(--accent2)"
+            stroke="var(--surface)" stroke-width="2">
+      <title>현재 입력 · d=${current.d}mm · ${current.v} MPa</title>
+    </circle>` : "";
+
+  const legend = `<div class="legend2">
+    ${curves.map(c=>`<span><svg width="34" height="10">
+        <line x1="1" y1="5" x2="33" y2="5" stroke="${c.color}" stroke-width="2"
+        ${c.dash?`stroke-dasharray="${c.dash}"`:""}/></svg>${c.label}</span>`).join("")}
+    <span><svg width="34" height="12"><circle cx="17" cy="6" r="5" fill="var(--surface)"
+       stroke="var(--ink)" stroke-width="1.8"/></svg>실험값 (Mean ± SD) · 옆 글자는 출처</span>
+    <span><svg width="34" height="12"><circle cx="17" cy="6" r="5" fill="var(--ink)"
+       stroke="var(--ink)" stroke-width="1.8"/></svg>유사밀도 (입력 ±50 kg/m³)</span>
+    ${current?`<span><svg width="34" height="12"><circle cx="17" cy="6" r="6"
+       fill="var(--accent2)"/></svg>현재 입력점</span>`:""}
+  </div>`;
+
+  return `<div class="xychart">
+    <p class="chart-title">${title}</p>
+    ${legend}
+    <svg viewBox="0 0 ${CW} ${CH}" preserveAspectRatio="xMidYMid meet" role="img">
+      ${grid}
+      <line x1="${PAD.l}" y1="${PAD.t}" x2="${PAD.l}" y2="${CH-PAD.b}"
+            stroke="var(--axis,var(--ink2))" stroke-width="1"/>
+      <line x1="${PAD.l}" y1="${CH-PAD.b}" x2="${CW-PAD.r}" y2="${CH-PAD.b}"
+            stroke="var(--axis,var(--ink2))" stroke-width="1"/>
+      ${yAxis}${xAxis}
+      ${lines}${dots}${cur}
+      <text x="14" y="${(CH-PAD.b+PAD.t)/2}" font-size="11" fill="var(--ink2)"
+            text-anchor="middle" transform="rotate(-90 14 ${(CH-PAD.b+PAD.t)/2})">${yLabel}</text>
+      <text x="${(CW+PAD.l-PAD.r)/2}" y="${CH-6}" font-size="11" fill="var(--ink2)"
+            text-anchor="middle">파스너 직경 d (mm)</text>
+    </svg>
+  </div>`;
+}
+
+// chat.html 에도 같은 이름의 함수가 있어 서버 화면에서는 두 파일이 함께 로드된다.
+// 전역 이름이 부딪히면 calc.js 전체가 죽으므로 이름을 달리 쓴다.
+function escq(s){ return String(s).replace(/[&<>"]/g,
+  c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function render(){
+  const rho = parseFloat(document.getElementById("rho").value);
+  const d   = parseFloat(document.getElementById("dia").value);
+  const cls = document.getElementById("cls").value;
+  const box = document.getElementById("out");
+  if(!(rho>0) || !(d>0)){ box.innerHTML = `<p class="note">밀도와 직경을 입력하세요.</p>`; return; }
+
+  const c = compute(rho,d,cls);
+  const warn = [];
+  if(rho<200||rho>1000) warn.push(`밀도 ${rho} kg/m³ 는 일반적 목재 범위(200~1000) 밖입니다.`);
+  if(d<4||d>30) warn.push(`직경 ${d} mm 는 규격 검증 범위(4~30) 밖이라 외삽값입니다.`);
+
+  const cell = (k,v,f,cl="") =>
+    `<div class="val ${cl}"><div class="k">${k}</div><div class="v">${v} MPa</div>
+     ${f?`<div class="formula">${f}</div>`:""}</div>`;
+
+  // 유사 수종: 코드가 유사도를 계산해 정렬한다
+  const ranked = DB.species.map(s=>({...s, sim:similarity(rho,d,s)}))
+                          .sort((a,b)=>b.sim-a.sim);
+  const rows = ranked.map((s,i)=>`<tr>
+      <td class="num">${i+1}</td>
+      <td><b>${s.species}</b>${s.common_name?` <span class="tag">${s.common_name}</span>`:""}</td>
+      <td>${s.category||"-"}</td>
+      <td class="num">${s.density_range?s.density_range.join(" - "):"-"}</td>
+      <td class="num">${s.diameter_range?s.diameter_range.join(" - "):"-"}</td>
+      <td class="num">${s.strength_parallel?s.strength_parallel.join(" - "):"-"}</td>
+      <td class="num">${s.strength_perpendicular?s.strength_perpendicular.join(" - "):"-"}</td>
+      <td class="num"><span class="sim">${s.sim}%</span></td>
+      <td>${s.doc_id}</td></tr>`).join("");
+
+  // ── 그래프용 데이터 ───────────────────────────────────────────
+  const g = rho/1000;
+  const [ka,kb] = K90[cls] || K90.softwood;
+  const curvesPar = [
+    {label:"EC5 (EN 1995-1-1)", color:"var(--accent)",
+     fn:dd=>0.082*(1-0.01*dd)*rho},
+    {label:"NDS 2018", color:"var(--accent2)", dash:"6 4",
+     fn:()=>77.2*g},
+    {label:"KDS 41 50", color:"var(--accent3)", dash:"10 3 3 3",
+     fn:()=>68.3*g},
+  ];
+  const curvesPer = [
+    {label:"EC5 (EN 1995-1-1)", color:"var(--accent)",
+     fn:dd=>0.082*(1-0.01*dd)*rho/(ka+kb*dd)},
+    {label:"NDS 2018", color:"var(--accent2)", dash:"6 4",
+     fn:dd=>212*Math.pow(g,1.45)*Math.pow(dd,-0.5)},
+    {label:"KDS 41 50", color:"var(--accent3)", dash:"10 3 3 3",
+     fn:dd=>180*Math.pow(g,1.45)*Math.pow(dd,-0.5)},
+  ];
+
+  // 실측점: DB 수종을 (직경 범위 중앙, 강도 범위 중앙)에 놓고 범위를 오차막대로.
+  // 논문이 직경 구간으로 보고하므로 구간 중앙에 대표점을 찍는다.
+  // 유사밀도: 입력 밀도 ±50 kg/m³ 안에 드는 시편. 밀도가 가까울수록 규격식의
+  // 전제(강도 ∝ 밀도)가 같아져 직접 비교가 성립한다. 범위끼리 겹치면 인정한다.
+  const DENS_TOL = 50;
+  const nearDens = s => !!(s.density_range &&
+      s.density_range[1] >= rho-DENS_TOL && s.density_range[0] <= rho+DENS_TOL);
+
+  const toPoints = key => ranked
+    .filter(s=>s[key] && s.diameter_range)
+    .map(s=>{
+      const dm = (s.diameter_range[0]+s.diameter_range[1])/2;
+      const lo = Math.min(...s[key]), hi = Math.max(...s[key]);
+      return {d:r2(dm), dPlot:r2(dm), mean:r2((lo+hi)/2), lo, hi,
+              label:s.species, sim:s.sim, doc:s.doc_id,
+              near:nearDens(s), dens:s.density_range};
+    });
+
+  // 논문들이 같은 직경 구간(예: 8~12mm)을 쓰면 대표점이 한 자리에 겹쳐 보이지 않는다.
+  // 표시 좌표만 미세하게 흩뿌린다. 실제 값은 툴팁과 아래 표에 그대로 있다.
+  const jitter = pts => {
+    const by = {};
+    pts.forEach(p => (by[p.d] = by[p.d] || []).push(p));
+    Object.values(by).forEach(g => {
+      if (g.length < 2) return;
+      g.forEach((p,i) => { p.dPlot = r2(p.d + (i - (g.length-1)/2) * 0.75); });
+    });
+    return pts;
+  };
+  const ptsPar = jitter(toPoints("strength_parallel"));
+  const ptsPer = jitter(toPoints("strength_perpendicular"));
+
+  // 가로축 범위: DB 직경과 입력 직경을 모두 담되 규격 검증 구간(4~30) 안으로
+  const allD = [d, ...ptsPar.map(p=>p.dPlot), ...ptsPer.map(p=>p.dPlot)];
+  const dMin = Math.max(4, Math.floor(Math.min(...allD) - 2));
+  const dMax = Math.min(30, Math.ceil(Math.max(...allD) + 2));
+
+  // 그래프에 쓰인 실측점의 출처를 표로 함께 낸다 (점 ↔ 표 대응)
+  const evTable = pts => pts.length ? `<div class="scroll"><table>
+      <thead><tr><th>수종</th><th>대표 직경</th><th>강도 범위 (MPa)</th>
+      <th>평균</th><th>밀도 (kg/m³)</th><th>유사밀도</th><th>유사도</th>
+      <th>출처</th></tr></thead>
+      <tbody>${pts.map(p=>`<tr><td><b>${p.label}</b></td>
+          <td class="num">${p.d} mm</td>
+          <td class="num">${p.lo} ~ ${p.hi}</td>
+          <td class="num"><b>${p.mean}</b></td>
+          <td class="num">${p.dens?p.dens.join(" - "):"-"}</td>
+          <td class="num">${p.near
+              ?`<span class="near">● 해당</span>`
+              :`<span class="far">○ 밖</span>`}</td>
+          <td class="num"><span class="sim">${p.sim}%</span></td>
+          <td>${p.doc}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="note">이 방향의 실측값이 DB 에 없습니다.</p>`;
+
+  box.innerHTML = `
+    <p class="sub">입력: 밀도 <b>${rho}</b> kg/m³ · 직경 <b>${d}</b> mm · ${cls}</p>
+    ${warn.length?`<div class="warnbox">${warn.join("<br>")}</div>`:""}
+
+    <section class="sec">
+    <h3><span class="no">1</span>지압강도 — 섬유 평행방향 (f_h,0, α = 0°)
+        <span class="tagline">규격 3종 + 평균</span></h3>
+    <div class="res">
+      ${c.S.map(s=>cell(s.name, s.f0, s.fm0)).join("")}
+      ${cell("3개 기준 평균", c.mean0, "", "mean")}
+    </div>
+    </section>
+
+    <section class="sec">
+    <h3><span class="no">2</span>지압강도 — 섬유 직각방향 (f_h,90, α = 90°)
+        <span class="tagline">규격 3종 + 평균</span></h3>
+    <div class="res">
+      ${c.S.map(s=>cell(s.name, s.f90, s.fm90)).join("")}
+      ${cell("3개 기준 평균", c.mean90, "", "mean")}
+    </div>
+    </section>
+
+    <section class="sec">
+    <h3><span class="no">3</span>기준별 예측값 vs 논문 실측값
+        <span class="tagline">가로축 = 파스너 직경</span></h3>
+
+    <div class="subsec">
+    ${xyChart("(a) 섬유 평행방향 지압강도 (parallel to grain, α = 0°)",
+              dMin, dMax, curvesPar, ptsPar, {d:d, v:c.mean0}, "지압강도 f_h,0 (MPa)")}
+    <p class="note"><b>이 그래프에 쓰인 실측 DB</b> — 점 하나가 표 한 줄이고,
+       점 옆 글자(P08 등)가 출처입니다. 논문이 직경을 구간으로 보고하므로
+       구간 중앙에 대표점을 찍었습니다.
+       <b>채운 점(●)</b>은 입력 밀도 ±50 kg/m³ 안에 드는 <b>유사밀도</b> 시편으로,
+       규격식의 전제(강도 ∝ 밀도)가 같아 직접 비교가 성립합니다.
+       빈 점(○)은 밀도가 달라 강도 차이에 밀도 영향이 섞여 있습니다.</p>
+    ${evTable(ptsPar)}
+    </div>
+
+    <div class="subsec">
+    ${xyChart("(b) 섬유 직각방향 지압강도 (perpendicular to grain, α = 90°)",
+              dMin, dMax, curvesPer, ptsPer, {d:d, v:c.mean90}, "지압강도 f_h,90 (MPa)")}
+    <p class="note"><b>이 그래프에 쓰인 실측 DB</b> — ● 유사밀도(±50) · ○ 그 밖</p>
+    ${evTable(ptsPer)}
+    </div>
+
+    <p class="note">EC5 는 직경이 커질수록 값이 낮아지는 <b>기울어진 선</b>이고,
+       NDS·KDS 의 평행방향 식은 직경과 무관해 <b>수평선</b>입니다.
+       직각방향은 세 기준 모두 <code>d^-0.5</code> 항 때문에 직경이 커질수록 낮아집니다.</p>
+    </section>
+
+    <section class="sec">
+    <h3><span class="no">4</span>유사 DB 수종
+        <span class="tagline">유사도 순</span></h3>
+    <div class="scroll"><table>
+      <thead><tr><th>순위</th><th>수종</th><th>분류</th><th>밀도(kg/m³)</th><th>직경(mm)</th>
+      <th>평행강도(MPa)</th><th>직각강도(MPa)</th><th>유사도</th><th>출처</th></tr></thead>
+      <tbody>${rows||`<tr><td colspan="9">DB 가 비어 있습니다.</td></tr>`}</tbody>
+    </table></div>
+    </section>`;
+}
+
+document.addEventListener("DOMContentLoaded", ()=>{
+  document.getElementById("go").addEventListener("click", render);
+  // 값을 고치고 버튼을 다시 눌러야 하는 건 번거롭다. 입력이 멈추면 스스로 갱신한다.
+  // (즉시 하면 "5"를 치는 도중 "5 kg/m³" 로 한 번 그려지므로 250ms 를 기다린다)
+  let timer = null;
+  const live = ()=>{ clearTimeout(timer); timer = setTimeout(render, 250); };
+  // ── 배포본 챗 ────────────────────────────────────────────────
+  // 서버 화면과 같은 대화창이되, 답변은 미리 저장해 둔 것을 쓴다.
+  // 인터넷·API 없이 동작해야 하므로 실시간 호출은 하지 않는다.
+  const qchat = document.getElementById("qchat");
+  if(qchat){
+    const qkeys = Object.keys(DEMO);
+    const norm = s => String(s).replace(/\s+/g," ").trim();
+
+    const bubble = (cls, html)=>{
+      const el = document.createElement("div");
+      el.className = "msg " + cls;
+      el.innerHTML = html;
+      qchat.appendChild(el);
+      qchat.scrollTop = qchat.scrollHeight;
+      return el;
+    };
+
+    const srcHtml = list => !list || !list.length ? "" :
+      `<div class="src"><b>근거 ${list.length}건</b><br>` + list.map(s=>
+        `<span class="chip ${s.category||"논문"}">${escq(String(s.category||""))}[${
+          escq(String(s.doc_id||""))}] ${escq(String(s.file||"").slice(0,40))} (p.${
+          escq(String(s.page||"?"))})</span>`).join(" ") + `</div>`;
+
+    const answer = q => {
+      const d = DEMO[q] || DEMO[qkeys.find(k=>norm(k)===norm(q))];
+      if(!d){
+        bubble("bot", "이 배포본에는 미리 저장된 답변만 들어 있습니다.<br>"
+          + "아래 질문을 눌러 주세요. 실시간 검색은 서버 버전에서 동작합니다.")
+          .appendChild(chipBox());
+        return;
+      }
+      bubble("bot",
+        `<div class="cachetag">미리 저장된 답변 · 같은 파이프라인으로 생성${
+          d.seconds?` (원래 ${d.seconds}초 소요)`:""}</div>`
+        + escq(d.answer||"") + srcHtml(d.sources));
+    };
+
+    function chipBox(){
+      const box = document.createElement("div");
+      box.className = "qchips";
+      qkeys.forEach(q=>{
+        const b = document.createElement("button");
+        b.className = "qchip"; b.type = "button"; b.textContent = q;
+        b.onclick = ()=>{ bubble("user", escq(q)); answer(q); };
+        box.appendChild(b);
+      });
+      return box;
+    }
+
+    const intro = bubble("bot",
+      "소장 <b>논문 · KDS 설계기준 · 국가연구과제 보고서</b>를 검색해<br>"
+      + "근거와 출처로 답합니다.<br><br>눌러서 바로 물어볼 수 있습니다.");
+    if(qkeys.length) intro.appendChild(chipBox());
+
+    const ask = ()=>{
+      const v = document.getElementById("qinput").value.trim();
+      if(!v) return;
+      document.getElementById("qinput").value = "";
+      bubble("user", escq(v));
+      answer(v);
+    };
+    document.getElementById("qsend").onclick = ask;
+    document.getElementById("qinput").addEventListener("keydown", e=>{
+      if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); ask(); }
+    });
+  }
+
+  ["rho","dia"].forEach(id=>{
+    const el = document.getElementById(id);
+    el.addEventListener("input", live);
+    el.addEventListener("keydown", e=>{ if(e.key==="Enter"){ clearTimeout(timer); render(); } });
+  });
+  document.getElementById("cls").addEventListener("change", render);
+
+  // 흐름도를 접었는지 기억한다 - 매번 다시 접게 하지 않는다
+  const fold = document.querySelector(".flowfold");
+  if(fold){
+    try{
+      const saved = localStorage.getItem("ats.flow");
+      if(saved !== null) fold.open = saved === "1";
+      fold.addEventListener("toggle", ()=>localStorage.setItem("ats.flow", fold.open?"1":"0"));
+    }catch(e){}
+  }
+  render();
+});
+</script>
+</body></html>
